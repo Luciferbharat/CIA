@@ -23,7 +23,7 @@
     },
     {
       "parameters": {
-        "url": "https://newsapi.org/v2/everything?q=pharmaceutical+market+launch&apiKey=f0db9525dc0a4cc785aa352694636d4f",
+        "url": "https://newsapi.org/v2/everything?q=pharmaceutical+OR+\"FDA+approval\"+OR+\"drug+launch\"+OR+\"clinical+trial\"+OR+\"label+update\"+OR+\"drug+price\"+OR+\"unit+cost\"+OR+\"production+volume\"&apiKey=f0db9525dc0a4cc785aa352694636d4f",
         "options": {}
       },
       "id": "ec8b4069-267e-48a8-9155-369b9cf56ccf",
@@ -38,7 +38,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://127.0.0.1:8000/ingest",
+        "url": "http://127.0.0.1:8005/ingest",
         "sendBody": true,
         "bodyParameters": {
           "parameters": [

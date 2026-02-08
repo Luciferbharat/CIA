@@ -6,12 +6,11 @@ load_dotenv()
 
 class Config:
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-    HF_TOKEN = os.getenv("HF_TOKEN")
-    HF_MODEL_ID = os.getenv("HF_MODEL_ID", "FlashLabs/Chroma-4B")
+    OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
     
-    # Fail fast if essential reasoning engine key is missing
-    if not GEMINI_API_KEY and not HF_TOKEN:
-        raise ValueError("FATAL: Both GEMINI_API_KEY and HF_TOKEN are missing. Please set at least one in the .env file.")
+    # Fail fast if Gemini API key is missing
+    if not GEMINI_API_KEY:
+        raise ValueError("FATAL: GEMINI_API_KEY is missing. Please set it in the .env file.")
     
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
     DATA_DIR = os.getenv("DATA_DIR", "data")
@@ -23,6 +22,7 @@ class Config:
     INGEST_INTERVAL_HOURS = int(os.getenv("INGEST_INTERVAL_HOURS", 12))
     DOMAIN_RESTRICTION = os.getenv("DOMAIN_RESTRICTION", "pharma")
     LAST_INGEST_FILE = os.path.join(DATA_DIR, "last_ingest.txt")
+    NEWS_API_KEY = os.getenv("NEWS_API_KEY", "f0db9525dc0a4cc785aa352694636d4f")
 
     @classmethod
     def validate(cls):

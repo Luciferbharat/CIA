@@ -24,7 +24,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 # Hardcoded backend connection
-backend_url = "http://localhost:8000"
+backend_url = "http://localhost:8005"
 st.session_state["backend_url"] = backend_url
 
 st.title("Pharma AI Chatbot 🤖")

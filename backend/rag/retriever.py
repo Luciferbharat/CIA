@@ -1,73 +1,44 @@
-import os
-import json
-import glob
 from typing import List, Dict, Any
-from backend.config import config
+import json
+from backend.database.db_manager import db_manager
 
-# Critical keywords for detecting valid drug launches/approvals
-VALID_DRUG_KEYWORDS = [
-    "FDA approval", "approved by FDA", "drug launch", 
-    "Phase III", "clinical trial", "new treatment", 
-    "breakthrough therapy", "marketing authorization"
-]
-
-# Keywords to exclude (stock market/financial fluff)
-EXCLUDE_KEYWORDS = ["IPO", "stock listing", "earnings", "acquisition", "shares", "dividend"]
-
-def retrieve_context(query: str, k: int = 5) -> str:
+def retrieve_context(query: str, k: int = 10) -> str:
     """
-    Retrieves the most relevant grounded documents from data/incoming/ files.
-    Strictly filters for pharmaceutical relevance and excludes stock-related news.
+    Retrieves relevant grounded documents from SQLite.
+    Includes 'Discovery Mode' for broad queries or empty matches.
     """
-    incoming_dir = os.path.join(config.DATA_DIR, "incoming")
-    files = glob.glob(os.path.join(incoming_dir, "ingest_*.json"))
-    
     query_terms = query.lower().split()
-    matched_articles = []
+    if not query_terms: return ""
 
-    for file_path in files:
-        try:
-            with open(file_path, 'r') as f:
-                data = json.load(f)
-                
-            title = data.get("title", "")
-            content = data.get("content", "")
-            text_to_check = (title + " " + content).lower()
-            
-            # 1. Domain Match: Must contain at least one query term
-            if not any(term in text_to_check for term in query_terms):
-                continue
-                
-            # 2. Validity Check: Must contain drug launch/approval keywords
-            has_valid_keyword = any(kw.lower() in text_to_check for kw in VALID_DRUG_KEYWORDS)
-            if not has_valid_keyword:
-                continue
-                
-            # 3. Exclusion Check: Must NOT contain stock/financial fluff
-            has_exclude_keyword = any(kw.lower() in text_to_check for kw in EXCLUDE_KEYWORDS)
-            if has_exclude_keyword:
-                continue
-            
-            matched_articles.append({
-                "title": title,
-                "source": data.get("source", "Unknown"),
-                "date": data.get("published_at", "Unknown Date"),
-                "content": content
-            })
-        except Exception as e:
-            print(f"Error reading {file_path}: {e}")
+    # 1. Broad Discovery Check: If query is very general, skip specific keywords and get latest
+    DISCOVERY_KEYWORDS = {"latest", "recent", "new", "news", "updates", "summary", "everything", "signals"}
+    is_discovery = any(term in DISCOVERY_KEYWORDS for term in query_terms)
 
-    if not matched_articles:
+    matched_signals = []
+    if not is_discovery:
+        # Try specific keyword search
+        matched_signals = db_manager.search_signals_by_text(query_terms, limit=k)
+    
+    # 2. Fallback: If nothing matched OR it's a discovery query, get the absolute latest signals
+    if not matched_signals:
+        print(f"DEBUG: Discovery/Fallback mode triggered for: {query}")
+        matched_signals = db_manager.get_all_signals(limit=k)
+    
+    if not matched_signals:
         return ""
 
-    # Sort by date (newest first) and take top k
-    matched_articles.sort(key=lambda x: x['date'], reverse=True)
-    top_articles = matched_articles[:k]
-    
     context = ""
-    for art in top_articles:
-        context += f"Source: {art['source']}, {art['date']}\n"
-        context += f"Title: {art['title']}\n"
-        context += f"Content: {art['content']}\n\n"
+    for art in matched_signals:
+        # Reconstruct format expected by LLM
+        entities = {}
+        if art.get("entities"):
+            try:
+                entities = json.loads(art["entities"])
+            except: pass
+            
+        context += f"### ARTICLE: {art['article_title']}\n"
+        context += f"Date: {art['article_date']} | Category: {art['category']}\n"
+        context += f"Entities: {json.dumps(entities)}\n"
+        context += f"Content: {art['text_snippet']}\n\n"
     
     return context.strip()

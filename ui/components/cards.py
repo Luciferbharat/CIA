@@ -33,6 +33,6 @@ def render_alert_card(alert: dict):
                 {alert['severity']}
             </span>
             <div style="font-weight: bold; margin-top: 5px;">{alert['title']}</div>
-            <div style="font-size: 0.9em; color: #aaa;">{alert['text']}</div>
+            <div style="font-size: 0.9em; color: #aaa;">{alert.get('summary', alert.get('text', 'No details available.'))}</div>
         </div>
         """, unsafe_allow_html=True)

@@ -1,78 +1,51 @@
-import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from datetime import datetime
 from backend.config import config
 from backend.rag.retriever import retrieve_context
 from backend.rag.prompts import INSIGHT_PROMPT
-import google.generativeai as genai
+from backend.utils.ai_client import ai_client
 
 class InsightEngine:
-    _model = None
-    _tokenizer = None
-
-    def _load_model(self):
-        if self.use_hf and InsightEngine._model is None:
-            print(f"Loading Hugging Face model: {config.HF_MODEL_ID}...")
-            try:
-                # Load model
-                InsightEngine._model = AutoModelForCausalLM.from_pretrained(
-                    config.HF_MODEL_ID, 
-                    trust_remote_code=True, 
-                    device_map="auto",
-                    token=config.HF_TOKEN
-                )
-                # Load tokenizer
-                InsightEngine._tokenizer = AutoTokenizer.from_pretrained(
-                    config.HF_MODEL_ID, 
-                    trust_remote_code=True,
-                    token=config.HF_TOKEN
-                )
-                print("HF model loaded successfully.")
-            except Exception as e:
-                print(f"Error loading HF model: {e}")
-                self.use_hf = False
-
     def __init__(self):
-        self.use_hf = config.HF_TOKEN is not None
-        # Lazy load is preferred for faster startup
-        # self._load_model()
-        
-        if config.GEMINI_API_KEY:
-            genai.configure(api_key=config.GEMINI_API_KEY)
-            self.gemini_model = genai.GenerativeModel(config.MODEL_NAME)
-        else:
-            self.gemini_model = None
+        self.cache = {} # Simple in-memory cache
+
+    def _get_cache_key(self, query: str) -> str:
+        # Normalize query for caching
+        return query.strip().lower()
 
     def generate_insight(self, query: str) -> str:
         """
-        Generates business insights based on retrieved context.
-        Uses Hugging Face model if configured, otherwise falls back to Gemini.
+        Generates structured business insights with caching for speed.
         """
+        cache_key = self._get_cache_key(query)
+        if cache_key in self.cache:
+            # Check if it was generated in the last 15 minutes
+            cached_data, timestamp = self.cache[cache_key]
+            if (datetime.now() - timestamp).seconds < 900:
+                print(f"DEBUG: Returning cached insight for: {query}", flush=True)
+                return cached_data
+
         context = retrieve_context(query)
-        if not context:
-            return "No verified drug launch found in ingested data."
-            
-        prompt = INSIGHT_PROMPT.format(context=context, query=query)
         
-        if self.use_hf:
-            if InsightEngine._model is None:
-                self._load_model()
-            
-            if InsightEngine._model:
-                # Hugging Face Inference
-                inputs = InsightEngine._tokenizer(prompt, return_tensors="pt").to(InsightEngine._model.device)
-            with torch.no_grad():
-                outputs = InsightEngine._model.generate(**inputs, max_new_tokens=200)
-            
-            # Decode only the new tokens
-            input_len = inputs["input_ids"].shape[1]
-            response_text = InsightEngine._tokenizer.decode(outputs[0][input_len:], skip_special_tokens=True)
-            return response_text
-        
-        elif self.gemini_model:
-            # Gemini Fallback
-            response = self.gemini_model.generate_content(prompt)
-            return response.text
+        if context:
+            prompt = INSIGHT_PROMPT.format(context=context, query=query)
         else:
-            return "No LLM configuration found. Mock Insight: Market trends indicate steady growth in biopharma."
+            prompt = f"""
+            You are a Pharma Market Intelligence Agent. 
+            The user asked: '{query}'. 
+            No specific data was found in my local signals. 
+            Answer based on your internal knowledge or general pharmaceutical landscape if appropriate, but prefix your answer with "GENERAL PHARMA KNOWLEDGE (Not from Signals):".
+            """
+        
+        try:
+            result = ai_client.complete(prompt)
+            if result:
+                # Store in cache
+                self.cache[cache_key] = (result, datetime.now())
+                return result
+            return "No response from AI."
+        except Exception as e:
+            if "429" in str(e):
+                return "The Brain is resting for a moment (Rate Limit). Please try again in 10 seconds!"
+            return f"Error: {str(e)[:100]}"
 
 insight_engine = InsightEngine()

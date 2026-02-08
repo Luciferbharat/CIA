@@ -35,15 +35,20 @@ INGEST_INTERVAL_HOURS=12
 DOMAIN_RESTRICTION=pharma
 ```
 
-### 3. Start Backend
+### 3. Start Project (One-Click)
+Simply run the central script:
 ```bash
-uvicorn backend.main:app --reload
+python run.py
 ```
+This will:
+1. Start the **FastAPI Backend**.
+2. Automatically trigger a **Startup Scrape** (Fetches fresh Pharma data immediately).
+3. Open the **Streamlit Dashboard**.
 
-### 4. Start UI
-```bash
-streamlit run ui.app
-```
+### 4. Manual Services
+(If you want to run things separately)
+- **Backend Only**: `uvicorn backend.main:app --host 127.0.0.1 --port 8005`
+- **UI Only**: `streamlit run ui/app.py --server.port 8505`
 
 ## UI Structure
 The system uses a multi-page Streamlit layout:

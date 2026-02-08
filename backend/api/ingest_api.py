@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, BackgroundTasks
 from pydantic import BaseModel
 from typing import List, Optional
 import os
@@ -14,37 +14,9 @@ from backend.vectorstore.vectordb import vectordb
 from backend.agent.alert_engine import alert_engine
 from backend.config import config
 from backend.rag.prompts import PHARMA_SUMMARY_PROMPT
+from backend.briefs.brief_generator import brief_generator
 
 router = APIRouter()
-
-@router.post("")
-async def receive_ingest(request: Request):
-    """
-    Receives raw JSON from n8n, logs it, and saves it to data/incoming/.
-    This endpoint is more resilient to schema changes.
-    """
-    try:
-        body = await request.json()
-        print(f"[{datetime.now().isoformat()}] Received ingest request from {request.client.host}")
-        
-        # Ensure data/incoming directory exists
-        incoming_dir = os.path.join(config.DATA_DIR, "incoming")
-        os.makedirs(incoming_dir, exist_ok=True)
-        
-        # Save to file
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"ingest_{timestamp}.json"
-        filepath = os.path.join(incoming_dir, filename)
-        
-        with open(filepath, "w") as f:
-            json.dump(body, f, indent=4)
-            
-        print(f"[{datetime.now().isoformat()}] Saved ingestion to {filepath}")
-        
-        return {"status": "success", "message": "Data received and stored", "file": filename}
-    except Exception as e:
-        print(f"[{datetime.now().isoformat()}] Error in /ingest: {str(e)}")
-        return {"status": "error", "message": str(e)}
 
 class NewsItem(BaseModel):
     title: str
@@ -52,18 +24,58 @@ class NewsItem(BaseModel):
     source: Optional[str] = "Web"
     date: Optional[str] = None
 
-# Task 3: Domain keywords - expanded for realism
+# Task 3: Domain keywords - refined for strict pharma context
 PHARMA_KEYWORDS = [
     "drug", "pharma", "medicine", "clinical", "trial", "diagnosis", "disease", "therapy", 
-    "fda", "hospital", "patient", "paracetamol", "aspirin", "ibuprofen", "vaccine", "vacine",
-    "oncology", "diabetes", "cardiac", "statin", "insulin", "biotech", "treatment",
-    "medication", "pharmacy", "doctor", "health", "care", "wellness", "prescription",
-    "med", "pill", "tablet", "capsule", "injection", "dose", "covid", "corona", "virus"
+    "fda", "ema", "oncology", "diabetes", "cardiac", "statin", "insulin", "biotech", "treatment",
+    "medication", "pharmacy", "medical", "patient", "approval", "vaccine", "biopharma",
+    "therapeutics", "healthcare", "hospital", "prescription", "pathology", "immunology"
 ]
 
 def is_pharma_related(text: str) -> bool:
     text_lower = text.lower().strip()
-    return any(keyword in text_lower for keyword in PHARMA_KEYWORDS)
+    # Check for direct keywords
+    if any(keyword in text_lower for keyword in PHARMA_KEYWORDS):
+        return True
+    # Check for corporate pharma context (e.g., "merger" near "drug")
+    corporate_keywords = ["merger", "acquisition", "partnership", "collaboration", "earnings"]
+    if any(ck in text_lower for ck in corporate_keywords):
+        return any(pk in text_lower for pk in PHARMA_KEYWORDS)
+    return False
+
+@router.post("")
+async def receive_ingest(request: Request, background_tasks: BackgroundTasks):
+    """
+    Receives raw JSON, filters for pharma context, and triggers pipeline.
+    """
+    try:
+        body = await request.json()
+        print(f"[{datetime.now().isoformat()}] Received ingest request. Body keys: {list(body.keys())}", flush=True)
+        
+        filtered_items = []
+        if "items" in body and isinstance(body["items"], list):
+            for item in body["items"]:
+                if is_pharma_related(item.get("text", "") + " " + item.get("title", "")):
+                    filtered_items.append(item)
+                else:
+                    print(f"DEBUG: Discarding non-pharma article: {item.get('title', 'Unknown')[:50]}", flush=True)
+        
+        if filtered_items:
+            print(f"DEBUG: Scheduling batch task for {len(filtered_items)} filtered items...", flush=True)
+            background_tasks.add_task(brief_generator.process_batch, filtered_items)
+        elif "items" not in body:
+            # Single item check
+            if is_pharma_related(body.get("text", "") + " " + body.get("title", "")):
+                background_tasks.add_task(brief_generator.process_new_article, body)
+            else:
+                print(f"DEBUG: Discarding single non-pharma article.", flush=True)
+
+        return {"status": "success", "message": f"Processed {len(filtered_items)} pharma articles."}
+    except Exception as e:
+        print(f"[{datetime.now().isoformat()}] Error in /ingest: {str(e)}", flush=True)
+        import traceback
+        traceback.print_exc()
+        return {"status": "error", "message": str(e)}
 
 @router.post("/news")
 async def ingest_news(items: List[NewsItem], force: bool = False):
@@ -94,18 +106,9 @@ async def ingest_news(items: List[NewsItem], force: bool = False):
             prompt = PHARMA_SUMMARY_PROMPT.format(old_data=summary_source[:2000]) # Limit input
 
             summary_text = ""
-            # Check if we should use HF or Gemini
-            if config.HF_TOKEN:
-                # Use shared InsightEngine model/processor if possible, or local load
-                # For simplicity in this demo, we'll try to use the insight_engine's model
-                from backend.agent.insight_engine import insight_engine
-                if insight_engine.use_hf and insight_engine._model:
-                    inputs = insight_engine._tokenizer(prompt, return_tensors="pt").to(insight_engine._model.device)
-                    outputs = insight_engine._model.generate(**inputs, max_new_tokens=300)
-                    input_len = inputs["input_ids"].shape[1]
-                    summary_text = insight_engine._tokenizer.decode(outputs[0][input_len:], skip_special_tokens=True)
+            summary_text = ""
             
-            if not summary_text and config.GEMINI_API_KEY:
+            if config.GEMINI_API_KEY:
                 genai.configure(api_key=config.GEMINI_API_KEY)
                 model = genai.GenerativeModel(config.MODEL_NAME)
                 response = model.generate_content(prompt)
