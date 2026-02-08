@@ -1,0 +1,234 @@
+{
+  "name": "My workflow 2",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "57ea6760-7eea-467e-803d-4c8c57b711e3",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://newsapi.org/v2/everything",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "pharma OR drug launch OR FDA approval"
+            },
+            {
+              "name": "language",
+              "value": "en"
+            },
+            {
+              "name": "sortBy",
+              "value": "publishedAt"
+            },
+            {
+              "name": "apiKey",
+              "value": "f0db9525dc0a4cc785aa352694636d4f"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "ae8884c5-4867-4892-8e01-6c81460ac0d8",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "url": "https://gnews.io/api/v4/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "pharma OR drug"
+            },
+            {
+              "name": "lang ",
+              "value": "en"
+            },
+            {
+              "name": "token",
+              "value": "421b58be32d37a2d632ed1c9b2bd1c5a"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        224,
+        224
+      ],
+      "id": "2d9c3fe9-3420-408e-a55d-fd6bbb89651e",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "url": "https://api.fda.gov/drug/label.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "5"
+            },
+            {
+              "name": "sort",
+              "value": "effective_time:desc"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "Accept"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        432,
+        224
+      ],
+      "id": "d2f0dadb-6413-4232-96a3-cf5015ab51bc",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const output = [];\n\n/* ----------------------------------\n   1️⃣ Handle NewsAPI\n---------------------------------- */\nif ($json.articles && Array.isArray($json.articles)) {\n  $json.articles.forEach(a => {\n    output.push({\n      title: a.title || \"News Update\",\n      content: a.description || a.content || \"\",\n      source: \"NewsAPI\",\n      source_type: \"MARKET_NEWS\",\n      published_at: a.publishedAt || new Date().toISOString(),\n      confidence: \"MEDIUM\"\n    });\n  });\n}\n\n/* ----------------------------------\n   2️⃣ Handle GNews\n---------------------------------- */\nif ($json.data && Array.isArray($json.data)) {\n  $json.data.forEach(a => {\n    output.push({\n      title: a.title || \"Global Pharma News\",\n      content: a.description || \"\",\n      source: \"GNews\",\n      source_type: \"GLOBAL_NEWS\",\n      published_at: a.publishedAt || new Date().toISOString(),\n      confidence: \"MEDIUM\"\n    });\n  });\n}\n\n/* ----------------------------------\n   3️⃣ Handle FDA Open API (LABELS)\n---------------------------------- */\nif ($json.results && Array.isArray($json.results)) {\n  $json.results.forEach(r => {\n    output.push({\n      title: r.openfda?.brand_name?.[0] || \"FDA Drug Update\",\n      content: [\n        ...(r.indications_and_usage || []),\n        ...(r.warnings || []),\n        ...(r.adverse_reactions || [])\n      ].join(\" \"),\n      source: \"FDA Open Data\",\n      source_type: \"FDA_LABEL\",\n      published_at: r.effective_time || new Date().toISOString(),\n      confidence: \"HIGH\"\n    });\n  });\n}\n\n/* ----------------------------------\n   FINAL OUTPUT\n---------------------------------- */\nreturn output.map(item => ({ json: item }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        224
+      ],
+      "id": "6fb2eb3d-e029-4a60-9c5a-aa5efbcb14ce",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8005/ingest",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        848,
+        224
+      ],
+      "id": "90592964-ab4f-481c-af9a-2417c32221d9",
+      "name": "HTTP Request3"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "5c91be49-d9fa-4230-b1e4-1ab86e6e9016",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7b25d5be5e125700f9505a2478a0bd4cbd8c5bbd5082aa74d8f0132d6e6bf2d1"
+  },
+  "id": "7y3j3az4TAo0cNn4pvMX2",
+  "tags": []
+}
